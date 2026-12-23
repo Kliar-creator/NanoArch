@@ -1,0 +1,26 @@
+# Build output and temporary archiso work directory
+/out/
+/work/
+
+# Build artifacts that should go to GitHub Releases, not git
+*.iso
+*.img
+*.sha256
+*.sfs
+*.squashfs
+*.log
+*.ppm
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

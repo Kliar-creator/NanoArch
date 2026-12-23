@@ -1,0 +1,142 @@
+#!/bin/bash
+#
+# nanoarch-save - atomically save the NanoArch live session to the USB stick.
+#
+# The live session lives in the tmpfs overlay upperdir. The initramfs hook
+# bind-mounts the tmpfs cowspace at /mnt/nanoarch-cowspace/ so that the upperdir
+# is reachable after switch_root (the archiso /run path is initramfs-only).
+# This script copies the upperdir to the
+# ext4 partition labelled NANOARCH_DATA as an incremental snapshot with
+# rsync --link-dest. The partition is mounted read-write ONLY for the duration
+# of the save and is unmounted immediately afterwards, so while the system is
+# idle there are zero accesses to the flash drive.
+#
+# Usage: nanoarch-save [--force] [--quiet] [--shutdown]
+#
+set -uo pipefail
+
+COW="/mnt/nanoarch-cowspace/nanoarch"
+UPPER="${COW}/upperdir"
+SENTINEL="${COW}/sentinel"
+ENABLED="${COW}/enabled"
+DATA_LABEL="${NANOARCH_DATA_LABEL:-NANOARCH_DATA}"
+DATA_MNT="/run/nanoarch/data"
+SNAP_ROOT="${DATA_MNT}/nanoarch"
+LOCK="/run/nanoarch-save.lock"
+
+QUIET=0
+FORCE=0
+for arg in "$@"; do
+    case "$arg" in
+        --shutdown) : ;;
+        --force) FORCE=1 ;;
+        --quiet|-q) QUIET=1 ;;
+        -h|--help)
+            echo "Usage: nanoarch-save [--force] [--quiet] [--shutdown]"
+            exit 0
+            ;;
+        *)
+            echo "nanoarch-save: unknown option: $arg" >&2
+            exit 2
+            ;;
+    esac
+done
+
+log() { [ "${QUIET}" = 1 ] || echo "nanoarch-save: $*"; }
+err() { echo "nanoarch-save: $*" >&2; }
+
+if [ ! -e "${ENABLED}" ]; then
+    log "persistence is not active for this boot (RAM-only) - nothing to save"
+    exit 0
+fi
+
+if [ ! -d "${UPPER}" ]; then
+    err "overlay upperdir ${UPPER} not found"
+    exit 1
+fi
+
+# Serialize concurrent invocations (timer, shutdown, manual).
+exec 9>"${LOCK}" || exit 1
+if ! flock -w 90 9; then
+    err "another save is already running; skipping"
+    exit 0
+fi
+
+# Cheap change detection on tmpfs only: any entry whose mtime or ctime is newer
+# than the last save start (or than the boot restore) means there is work.
+has_changes() {
+    [ -e "${SENTINEL}" ] || return 0
+    [ -n "$(find "${UPPER}" -xdev \( -newer "${SENTINEL}" -o -cnewer "${SENTINEL}" \) -print -quit 2>/dev/null)" ]
+}
+
+if [ "${FORCE}" != 1 ] && ! has_changes; then
+    log "no changes since the last save"
+    exit 0
+fi
+
+mounted_by_us=0
+cleanup() {
+    if [ "${mounted_by_us}" = 1 ]; then
+        sync -f "${DATA_MNT}" 2>/dev/null || sync
+        umount "${DATA_MNT}" 2>/dev/null || umount -l "${DATA_MNT}" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+
+if ! mountpoint -q "${DATA_MNT}"; then
+    mkdir -p "${DATA_MNT}"
+    if ! mount -t ext4 -o rw,noatime,commit=600 "LABEL=${DATA_LABEL}" "${DATA_MNT}"; then
+        err "cannot mount data partition 'LABEL=${DATA_LABEL}' read-write"
+        exit 1
+    fi
+    mounted_by_us=1
+fi
+
+mkdir -p "${SNAP_ROOT}"
+
+# Marker holding the start time of this save. It replaces the sentinel only
+# after the new snapshot is safely on disk, so changes made while rsync runs
+# are picked up by the next save.
+START_MARK="${COW}/save-start"
+touch "${START_MARK}"
+
+NEW="${SNAP_ROOT}/upperdir.new"
+rm -rf "${NEW}"
+
+rsync_opts=(-aHAX --numeric-ids --delete)
+if [ -d "${SNAP_ROOT}/upperdir" ]; then
+    rsync_opts+=(--link-dest="${SNAP_ROOT}/upperdir")
+fi
+
+log "saving session to partition '${DATA_LABEL}'..."
+if ! rsync "${rsync_opts[@]}" "${UPPER}/" "${NEW}/"; then
+    err "rsync failed - keeping the previous snapshot"
+    rm -f "${START_MARK}"
+    rm -rf "${NEW}"
+    exit 1
+fi
+
+sync -f "${SNAP_ROOT}" 2>/dev/null || sync
+
+# Rotate snapshots. If power is lost between the two renames, boot prefers
+# upperdir and falls back to upperdir.old.
+rm -rf "${SNAP_ROOT}/upperdir.old"
+if [ -d "${SNAP_ROOT}/upperdir" ]; then
+    if ! mv "${SNAP_ROOT}/upperdir" "${SNAP_ROOT}/upperdir.old"; then
+        err "failed to rotate snapshots"
+        exit 1
+    fi
+fi
+if ! mv "${NEW}" "${SNAP_ROOT}/upperdir"; then
+    err "failed to activate the new snapshot"
+    exit 1
+fi
+sync -f "${SNAP_ROOT}" 2>/dev/null || sync
+
+# The new snapshot is complete and durable; the previous one can go.
+rm -rf "${SNAP_ROOT}/upperdir.old"
+sync -f "${SNAP_ROOT}" 2>/dev/null || sync
+
+mv -f "${START_MARK}" "${SENTINEL}"
+log "session saved"
+exit 0

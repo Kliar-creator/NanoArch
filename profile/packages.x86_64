@@ -1,0 +1,91 @@
+# NanoArch Linux package selection (x86_64)
+
+# --- Base system -----------------------------------------------------------
+base
+linux
+mkinitcpio
+mkinitcpio-archiso
+intel-ucode
+amd-ucode
+e2fsprogs
+dosfstools
+exfatprogs
+rsync
+sudo
+nano
+less
+which
+kbd
+syslinux
+
+# --- Firmware (kept split to avoid pulling all of linux-firmware) ----------
+# Intel Wi-Fi and graphics, AMD graphics, common Wi-Fi vendors.
+linux-firmware-intel
+linux-firmware-realtek
+linux-firmware-atheros
+linux-firmware-mediatek
+linux-firmware-broadcom
+linux-firmware-amdgpu
+
+# --- Graphics stack (X11 only, no Wayland compositor) ----------------------
+xorg-server
+xorg-xauth
+xorg-xrdb
+xorg-xrandr
+xorg-xinput
+xorg-xset
+xorg-xprop
+xorg-xev
+xkeyboard-config
+xf86-input-libinput
+
+# --- LXQt desktop ----------------------------------------------------------
+openbox
+lxqt-session
+lxqt-panel
+lxqt-config
+lxqt-policykit
+lxqt-powermanagement
+lxqt-qtplugin
+lxqt-globalkeys
+lxqt-menu-data
+lxqt-runner
+lxqt-notificationd
+lxqt-archiver
+lxqt-themes
+lxqt-sudo
+lxqt-openssh-askpass
+lxqt-about
+lxqt-clip
+pcmanfm-qt
+qterminal
+kitty
+fastfetch
+qps
+lximage-qt
+obconf-qt
+pavucontrol-qt
+xdg-desktop-portal-lxqt
+xdg-utils
+ttf-dejavu
+
+# --- Login manager ---------------------------------------------------------
+sddm
+
+# --- Networking ------------------------------------------------------------
+networkmanager
+wpa_supplicant
+wireless-regdb
+
+# --- Audio -----------------------------------------------------------------
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+alsa-utils
+
+# --- Storage / devices -----------------------------------------------------
+udisks2
+
+# --- Memory / wear reduction -----------------------------------------------
+zram-generator

@@ -1,0 +1,10 @@
+[Unit]
+Description=Save NanoArch live session to the USB data partition
+Documentation=file:///usr/share/doc/nanoarch/README.md
+ConditionPathExists=/mnt/nanoarch-cowspace/nanoarch/enabled
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nanoarch-save
+Nice=19
+IOSchedulingClass=idle

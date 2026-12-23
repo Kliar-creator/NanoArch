@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=NanoArch Display Mode
+Comment=Set the default desktop resolution to 1920x1080
+Exec=/usr/local/bin/nanoarch-display
+Terminal=false
+NoDisplay=true
+OnlyShowIn=LXQt;

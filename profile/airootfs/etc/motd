@@ -1,0 +1,67 @@
+NanoArch Linux - lightweight live LXQt with persistent session
+
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                  #                                                 
+                                                 %%%                                                
+                                                %%%%%                                               
+                                               %%%%%%%                                              
+                                              %%%%%%%%%            +++++++++++                      
+                                             %%%%%%%%%%%    +              ++++                     
+                                            %%%%%%%%%%%%%                  ++++                     
+                                           %%%%%%%%%%%%%%%               ++++                       
+                                         #%%%%%%%%%%%%%%%%%           +++++                         
+                                        %%%%%%%%%%%%%%%%%%%%       *++++                            
+                                       %%%%%%%%%%%%%%%%%%%%%%   ****                                
+                                      %%%%%%%%%%     %%%%%% ****                                    
+                               +     %%%%%%%%%          ****  %                                     
+                            +       %%%%%%%%%      *****  %%%%%%                                    
+                         ++        %%%%%%%%%  *****     %%%%%%%%%%                                  
+                       ++         %%%%   *****          %%%%%%%%%%%                                 
+                     ++++         ++++*++                %%%%%%%%%%%                                
+                     ++++++++++++++   #%%%%              %%%%%%%%%%%%                               
+                               %%%%%%                          %%%%%%%                              
+                              %%                                    %%%                             
+                                                                                                    
+                                                                                                    
+             %%%      %%                                  +++                   ++                  
+             %%%%%    %%  %%%%%%   %%%%%%     #%%%%      ++ ++    ++  ++  +++++ ++++++              
+             %%  %%%  %%       %%% %%    %% %%%    %%   ++   ++   +++   ++      ++    ++            
+             %%    %% %% %%    %%% %%    %% %%%    %%  +++++++++  ++    ++      ++    ++            
+             %%     %%%%  %%%%%%%% %%    %%  %%%%%%%  ++       ++ ++     ++++++ ++    ++            
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+
+
+Welcome to NanoArch Linux!
+
+  Live user : nano   password: nanoarch   (sudo works without a password)
+  Desktop   : LXQt (X11, Openbox window manager, SDDM autologin)
+  Save now  : run "sudo nanoarch-save" in a terminal
+  Autosave  : every 5 minutes after changes and on shutdown/poweroff
+  Storage   : USB partition labelled NANOARCH_DATA; while idle it stays
+              unmounted, so the flash drive is not accessed at all
+  RAM only  : choose "RAM only" in the boot menu (nothing is restored/saved)
+
+  Files under /etc, /home/nano, /usr/local and other persistent locations are
+  kept between reboots. /tmp, /var/tmp, ~/.cache and the journal are in RAM
+  and are discarded on reboot; the USB stick is only written during a save.

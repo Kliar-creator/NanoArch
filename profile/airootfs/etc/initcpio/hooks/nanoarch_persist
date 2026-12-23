@@ -1,0 +1,131 @@
+#!/usr/bin/ash
+#
+# NanoArch persistence hook (runs after archiso's mount handler).
+#
+# Restores the saved overlay upperdir from the NANOARCH_DATA partition into the
+# tmpfs-backed archiso cowspace before switch_root. The data partition is only
+# mounted read-only here; nothing is ever written to it during boot.
+#
+# The tmpfs holding the overlay upperdir lives on the initramfs /run directory,
+# which does not survive switch_root. To keep the upperdir reachable for
+# nanoarch-save in the running system, the cowspace tmpfs is bind-mounted at
+# /mnt/nanoarch-cowspace in the new root. Runtime tools therefore use
+# /mnt/nanoarch-cowspace/nanoarch/{upperdir,enabled,sentinel,save-start}.
+#
+# Kernel command line options:
+#   nanoarch_persist=0     disable persistence (RAM-only boot)
+#   nanoarch_label=LABEL   use another data partition label (default NANOARCH_DATA)
+#   nanoarch_restore=0     do not restore the saved session (still enables saving)
+
+nanoarch_persist_restore() {
+    local enabled="${1:-1}"
+    local do_restore="${2:-1}"
+    local label="${3:-NANOARCH_DATA}"
+    local newroot="${4:-/sysroot}"
+    local cowdir upper mnt data_dev src
+
+    if [ "${enabled}" = "0" ] || [ "${enabled}" = "n" ] || [ "${enabled}" = "no" ] || [ "${enabled}" = "false" ]; then
+        msg ":: NanoArch: persistence disabled on the kernel command line (RAM-only mode)"
+        return 0
+    fi
+
+    if [ -z "${cow_directory}" ]; then
+        echo "WARN: NanoArch: cow_directory is not set, skipping persistence setup"
+        return 0
+    fi
+
+    cowdir="/run/archiso/cowspace/${cow_directory}"
+    upper="${cowdir}/upperdir"
+    mnt="/run/nanoarch/data"
+
+    if ! data_dev="$(resolve_device "LABEL=${label}")"; then
+        msg ":: NanoArch: data partition '${label}' not found - running in RAM-only mode"
+        return 0
+    fi
+
+    if [ "${do_restore}" != "0" ]; then
+        mkdir -p "${mnt}"
+        if ! mount -o "ro,noload,noatime" "${data_dev}" "${mnt}"; then
+            echo "WARN: NanoArch: could not mount ${data_dev} read-only - running in RAM-only mode"
+            rmdir "${mnt}" 2>/dev/null
+            return 0
+        fi
+
+        src="${mnt}/nanoarch/upperdir"
+        if [ ! -d "${src}" ] && [ -d "${mnt}/nanoarch/upperdir.old" ]; then
+            msg ":: NanoArch: current snapshot missing, falling back to previous snapshot"
+            src="${mnt}/nanoarch/upperdir.old"
+        fi
+
+        if [ -d "${src}" ]; then
+            msg ":: NanoArch: restoring saved session from ${data_dev}..."
+            mkdir -p "${upper}"
+            if rsync -aHAX --numeric-ids --delete "${src}/" "${upper}/"; then
+                msg ":: NanoArch: saved session restored"
+            else
+                echo "WARN: NanoArch: failed to restore the saved session; continuing with a fresh one"
+                rm -rf "${upper:?}"/* "${upper:?}"/.[!.]* "${upper:?}"/..?* 2>/dev/null
+            fi
+        else
+            msg ":: NanoArch: no saved session found on ${data_dev}; starting fresh"
+        fi
+
+        umount "${mnt}"
+        rmdir "${mnt}" 2>/dev/null
+    else
+        msg ":: NanoArch: restore skipped (nanoarch_restore=0); starting with an empty session"
+    fi
+
+    # Expose the tmpfs-backed cowspace in the new root. The target directory is
+    # created through the overlay (i.e. in upperdir) before the sentinel is
+    # stamped, so it does not count as a user change.
+    if ! mkdir -p "${newroot}/mnt/nanoarch-cowspace"; then
+        echo "WARN: NanoArch: cannot create /mnt/nanoarch-cowspace - persistence disabled"
+        return 0
+    fi
+    if ! mount --bind /run/archiso/cowspace "${newroot}/mnt/nanoarch-cowspace"; then
+        echo "WARN: NanoArch: cannot bind-mount cowspace into the new root - persistence disabled"
+        rmdir "${newroot}/mnt/nanoarch-cowspace" 2>/dev/null
+        return 0
+    fi
+
+    # Mark this boot as persistence-capable (checked by systemd units).
+    : > "${cowdir}/enabled"
+
+    # Baseline for nanoarch-save change detection: everything restored above is
+    # older than this marker, any later modification (mtime/ctime) is newer.
+    # Deletions update the parent directory mtime in upperdir and are therefore
+    # detected as well.
+    touch "${cowdir}/sentinel"
+    return 0
+}
+
+nanoarch_persist_mount_handler() {
+    local newroot="${1}"
+
+    # Mount the live root (tmpfs overlay) first; this creates cowdir/upperdir.
+    "${nanoarch_orig_mount_handler}" "${newroot}"
+
+    if [ -n "${nanoarch_persist_enabled}" ] && [ -n "${nanoarch_orig_mount_handler}" ]; then
+        nanoarch_persist_restore "${nanoarch_persist_enabled}" "${nanoarch_restore}" \
+            "${nanoarch_data_label}" "${newroot}"
+    fi
+}
+
+run_hook() {
+    nanoarch_persist_enabled=""
+    nanoarch_restore=""
+    nanoarch_data_label=""
+    nanoarch_orig_mount_handler=""
+
+    nanoarch_persist_enabled="$(getarg 'nanoarch_persist' '1')"
+    nanoarch_restore="$(getarg 'nanoarch_restore' '1')"
+    nanoarch_data_label="$(getarg 'nanoarch_label' 'NANOARCH_DATA')"
+
+    # Wrap whichever mount handler archiso / archiso_loop_mnt installed.
+    if [ -n "${mount_handler}" ] && [ "${mount_handler}" != "nanoarch_persist_mount_handler" ]; then
+        nanoarch_orig_mount_handler="${mount_handler}"
+        mount_handler="nanoarch_persist_mount_handler"
+        export mount_handler
+    fi
+}

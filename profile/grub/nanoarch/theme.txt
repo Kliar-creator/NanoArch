@@ -1,0 +1,61 @@
+# NanoArch GRUB theme
+# Based on the Breeze GRUB theme (Breeze assets: CC BY-SA 3.0, see LICENSE-Breeze),
+# adapted for the NanoArch layout.
+
+desktop-image: "background.png"
+
+title-text: ""
+message-font: "Hack Regular 18"
+message-color: "#eef5ff"
+message-bg-color: "#0d1b30"
+terminal-font: "Hack Regular 18"
+terminal-box: "terminal_*.png"
+terminal-left: "4%"
+terminal-top: "4%"
+terminal-width: "92%"
+terminal-height: "88%"
+
++ boot_menu {
+  left = 47%
+  width = 46%
+  top = 24%
+  height = 55%
+
+  menu_pixmap_style = "boot_menu_*.png"
+
+  item_font = "Hack Regular 16"
+  item_color = "#9bb4d4"
+  selected_item_font = "Hack Regular 16"
+  selected_item_color = "#ffffff"
+
+  item_height = 44
+  item_spacing = 6
+  item_padding = 10
+  item_icon_space = 8
+  icon_height = 0
+  icon_width = 0
+
+  selected_item_pixmap_style = "select_*.png"
+
+  scrollbar = true
+  scrollbar_width = 10
+  scrollbar_thumb = "slider_*.png"
+}
+
++ progress_bar {
+  id = "__timeout__"
+  text = "@TIMEOUT_NOTIFICATION_SHORT@"
+
+  left = 47%
+  width = 46%
+  top = 86%
+  height = 26
+
+  font = "Hack Regular 14"
+  text_color = "#9cc7f7"
+  fg_color = "#4da6ff"
+  bg_color = "#12233c"
+  border_color = "#2b6fc4"
+  bar_style = "*"
+  highlight_style = "*"
+}

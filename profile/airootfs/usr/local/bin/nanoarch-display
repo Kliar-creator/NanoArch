@@ -1,0 +1,55 @@
+#!/bin/bash
+#
+# nanoarch-display - select 1920x1080 as the default desktop resolution.
+#
+# Started from the LXQt autostart directory. It chooses the first connected
+# RandR output that supports 1920x1080, marks it primary and switches to that
+# mode. If the mode is not advertised, a CVT modeline is added as a fallback.
+# If no output can be configured the script exits silently without touching
+# the existing mode.
+#
+set -u
+
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+MODE="1920x1080"
+
+# Wait briefly for XRandR outputs (the session may still be starting).
+outputs=""
+for _ in $(seq 1 30); do
+    outputs="$(xrandr --query 2>/dev/null | awk '$2 == "connected" { print $1 }')"
+    [ -n "$outputs" ] && break
+    sleep 0.25
+done
+[ -n "$outputs" ] || exit 0
+
+output_modes() {
+    xrandr --query 2>/dev/null | awk -v out="$1" '
+        $1 == out && $2 == "connected" { show = 1; next }
+        show && /^[^[:space:]]/          { show = 0 }
+        show && NF                       { print $1 }
+    '
+}
+
+for out in $outputs; do
+    if output_modes "$out" | grep -qx "$MODE"; then
+        xrandr --output "$out" --mode "$MODE" --primary 2>/dev/null \
+            || xrandr --output "$out" --mode "$MODE" 2>/dev/null \
+            || true
+        exit 0
+    fi
+done
+
+# Fallback: generate and add a 1920x1080@60 modeline on the first output.
+out="$(printf '%s\n' "$outputs" | head -n 1)"
+if command -v cvt >/dev/null 2>&1; then
+    modeline="$(cvt "$MODE" 60 2>/dev/null | sed -n 's/^Modeline //p' | tr -d '"')"
+    if [ -n "$modeline" ]; then
+        name="$(printf '%s\n' "$modeline" | awk '{ print $1 }')"
+        # shellcheck disable=SC2086
+        xrandr --newmode $modeline 2>/dev/null || true
+        xrandr --addmode "$out" "$name" 2>/dev/null || true
+        xrandr --output "$out" --mode "$name" --primary 2>/dev/null \
+            || xrandr --output "$out" --mode "$name" 2>/dev/null \
+            || true
+    fi
+fi

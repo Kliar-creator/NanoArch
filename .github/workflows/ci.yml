@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check shell syntax
+        run: |
+          bash -n build.sh
+          bash -n make-usb.sh
+          bash -n test-qemu.sh
+          bash -n profile/airootfs/root/customize_airootfs.sh
+          bash -n profile/airootfs/etc/initcpio/hooks/nanoarch_persist
+          bash -n profile/airootfs/etc/initcpio/install/nanoarch_persist
+          bash -n profile/airootfs/usr/local/bin/nanoarch-save
+          bash -n profile/airootfs/usr/local/bin/nanoarch-display
+
+      - name: Check Python syntax
+        run: python3 -m py_compile assets/make-images.py
+
+      - name: Check README is in sync
+        run: cmp README.md profile/airootfs/usr/share/doc/nanoarch/README.md

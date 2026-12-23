@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# mkinitcpio install script for the NanoArch persistence hook.
+
+build() {
+    add_runscript
+    add_module "ext4?"
+    add_module "nls_utf8?"
+    add_binary "rsync"
+}
+
+help() {
+    cat <<HELPEOF
+  This hook restores the saved overlay upperdir from the NANOARCH_DATA
+  partition into the tmpfs-backed archiso cowspace at boot. The partition is
+  only mounted read-only in the initramfs; saving is done later by
+  nanoarch-save.service in the running system.
+HELPEOF
+}

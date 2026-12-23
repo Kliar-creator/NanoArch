@@ -252,11 +252,6 @@ sudo pacman -S имя_пакета       # установить
 
 ## Брендинг и лицензии
 
-- Логотип и ASCII-арт взяты из предоставленных пользователем файлов:
-  `assets/logo-original.png` и `assets/ascii-art.txt`.
-- Остальные изображения (обои, фон SDDM, GRUB-фон, syslinux splash, иконки)
-  сгенерированы скриптом `assets/make-images.py` (SVG → PNG через
-  `rsvg-convert`).
 - GRUB-тема использует кнопки/рамки/шрифты из темы **Breeze** для GRUB
   (`grub2-theme-breeze`), лицензия **CC BY-SA 3.0**; текст лицензии лежит в
   `profile/grub/nanoarch/LICENSE-Breeze`. Тема адаптирована под брендинг NanoArch

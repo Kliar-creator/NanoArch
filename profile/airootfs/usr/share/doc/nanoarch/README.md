@@ -22,8 +22,11 @@
 
 ### 1. Сборка ISO
 
-Нужны права root (mkarchiso использует chroot и loop-устройства) и пакеты хоста
-`archiso squashfs-tools libisoburn mtools dosfstools grub`:
+Готовый образ можно скачать в [GitHub Releases](https://github.com/Kliar-creator/NanoArch/releases/latest)
+(файлы `nanoarch-*.iso` и `.sha256`), или собрать самостоятельно.
+
+Для сборки нужны права root (mkarchiso использует chroot и loop-устройства) и
+пакеты хоста `archiso squashfs-tools libisoburn mtools dosfstools grub`:
 
 ```bash
 sudo pacman -S --needed archiso squashfs-tools libisoburn mtools dosfstools grub
@@ -35,19 +38,65 @@ sudo ./build.sh
 
 ### 2. Запись на USB-флешку
 
+**Все данные на флешке уничтожаются.** Выберите один из способов.
+
+#### Способ А (рекомендуется): `make-usb.sh` — с сохранением сессии
+
 Скрипт пишет гибридный ISO (BIOS + UEFI) на устройство и создаёт в оставшемся
-пространстве третий GPT-раздел **`NANOARCH_DATA`** (ext4) для сохранения сессии.
-**Все данные на устройстве уничтожаются.**
+пространстве третий GPT-раздел **`NANOARCH_DATA`** (ext4) для автоматического
+сохранения сессии между перезагрузками.
 
 ```bash
 sudo ./make-usb.sh /dev/sdX            # реальная флешка (проверьте букву!)
 sudo ./make-usb.sh --yes /dev/sdX      # без вопроса-подтверждения
+sudo ./make-usb.sh --iso nanoarch-2026.12.23-x86_64.iso /dev/sdX
 sudo ./make-usb.sh --image out/usb.img --size 4G   # образ диска для QEMU
 ```
 
 Минимум после ISO должно остаться 256 МиБ свободного места; рекомендуется
 флешка от 4 ГБ. Раздел `NANOARCH_DATA` не прописывается в `/etc/fstab` — система
-сама находит его по метке.
+сама находит его по метке. Требуются `gptfdisk`, `e2fsprogs`, `util-linux`,
+`coreutils` и Linux (root).
+
+#### Способ Б: Rufus (Windows)
+
+Подходит для создания загрузочной флешки (BIOS и UEFI); сохранение сессии в
+этом режиме недоступно — система работает как «RAM only».
+
+1. Скачайте `nanoarch-*.iso` со страницы [Releases](https://github.com/Kliar-creator/NanoArch/releases/latest).
+2. Вставьте флешку (все данные на ней будут удалены) и запустите Rufus.
+3. **Device** — ваша флешка; **Boot selection** → `Disk or ISO image` → `SELECT`
+   → выберите скачанный ISO.
+4. **Partition scheme**: `GPT`, **Target system**: `UEFI (non CSM)` для
+   современных ПК. Для старого BIOS выберите `MBR` и `BIOS (or UEFI-CSM)`.
+5. Нажмите **START**; если Rufus предложит режим записи, выберите
+   **Write in DD image mode** (для гибридного archiso-образа это надёжнее).
+   Подтвердите удаление данных и дождитесь окончания записи.
+6. Загрузитесь с флешки через меню выбора загрузочного устройства
+   (обычно `F12`/`F11`/`Esc`/`F8` при старте ПК).
+
+#### Способ В: `dd` (Linux/macOS)
+
+Гибридный ISO можно писать напрямую на флешку. Как и в Rufus, раздел
+`NANOARCH_DATA` при этом не создаётся — загрузка будет в режиме **RAM only**
+(без сохранения изменений). Для persistent-режима используйте `make-usb.sh`.
+
+```bash
+# Linux: найдите флешку (например, /dev/sdb) и проверьте, что это не системный диск!
+lsblk -o NAME,SIZE,MODEL,TRAN
+sha256sum -c nanoarch-2026.12.23-x86_64.iso.sha256
+sudo dd if=nanoarch-2026.12.23-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync
+sync
+```
+
+Указывайте **всё устройство** (`/dev/sdX`), а не раздел (`/dev/sdX1`). На macOS
+используйте `diskutil list` и устройство `/dev/rdiskN`, например:
+`sudo dd if=nanoarch-*.iso of=/dev/rdiskN bs=4m`.
+
+После записи любым из способов (А/Б/В) выберите в меню загрузчика
+**NanoArch Linux (persistent)** — при наличии `NANOARCH_DATA` сессия будет
+восстанавливаться и сохраняться; без него система автоматически перейдёт в
+режим **RAM only**.
 
 ### 3. Загрузка
 
@@ -216,11 +265,6 @@ sudo pacman -S имя_пакета       # установить
   RandR, переключает его в режим 1920x1080 (и делает основным), а если такого
   режима нет — добавляет CVT-моделайн 1920x1080@60 через `xrandr`/`cvt`.
   Работает и в QEMU (`-vga std`), и на реальном железе.
-- **Логотип NanoArch в кнопке меню «Пуск».** Плагин `fancymenu` в
-  `~/.config/lxqt/panel.conf` настроен на `ownIcon=true` и
-  `icon=/usr/share/nanoarch/logo-menu.png`, поэтому вместо стандартного значка
-  LXQt/колибри отображается логотип NanoArch (`logo-menu.png` сгенерирован из
-  логотипа проекта).
 
 ## Тестирование в QEMU
 
@@ -257,11 +301,6 @@ sudo pacman -S имя_пакета       # установить
 
 ## Брендинг и лицензии
 
-- Логотип и ASCII-арт взяты из предоставленных пользователем файлов:
-  `assets/logo-original.png` и `assets/ascii-art.txt`.
-- Остальные изображения (обои, фон SDDM, GRUB-фон, syslinux splash, иконки)
-  сгенерированы скриптом `assets/make-images.py` (SVG → PNG через
-  `rsvg-convert`).
 - GRUB-тема использует кнопки/рамки/шрифты из темы **Breeze** для GRUB
   (`grub2-theme-breeze`), лицензия **CC BY-SA 3.0**; текст лицензии лежит в
   `profile/grub/nanoarch/LICENSE-Breeze`. Тема адаптирована под брендинг NanoArch

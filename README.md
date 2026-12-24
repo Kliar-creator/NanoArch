@@ -38,9 +38,10 @@ sudo ./build.sh
 
 ### 2. Запись на USB-флешку
 
-**Все данные на флешке уничтожаются.** Выберите один из способов.
+**Все данные на флешке уничтожаются.** Для загрузки и автоматического
+сохранения сессии используйте один из скриптов ниже — для Linux или Windows.
 
-#### Способ А (рекомендуется): `make-usb.sh` — с сохранением сессии
+#### Linux: `make-usb.sh`
 
 Скрипт пишет гибридный ISO (BIOS + UEFI) на устройство и создаёт в оставшемся
 пространстве третий GPT-раздел **`NANOARCH_DATA`** (ext4) для автоматического
@@ -55,45 +56,39 @@ sudo ./make-usb.sh --image out/usb.img --size 4G   # образ диска дл�
 
 Минимум после ISO должно остаться 256 МиБ свободного места; рекомендуется
 флешка от 4 ГБ. Раздел `NANOARCH_DATA` не прописывается в `/etc/fstab` — система
-сама находит его по метке. Требуются `gptfdisk`, `e2fsprogs`, `util-linux`,
-`coreutils` и Linux (root).
+сама находит его по имени GPT-раздела и метке ext4. Требуются `gptfdisk`,
+`e2fsprogs`, `util-linux`, `coreutils` и Linux (root).
 
-#### Способ Б: Rufus (Windows)
+#### Windows: `make-usb.ps1`
 
-Подходит для создания загрузочной флешки (BIOS и UEFI); сохранение сессии в
-этом режиме недоступно — система работает как «RAM only».
+Аналог `make-usb.sh` для Windows: создаёт такую же загрузочную флешку
+(BIOS + UEFI) с разделом **`NANOARCH_DATA`** для сохранения сессии. Запуск в
+PowerShell **от имени администратора**:
 
-1. Скачайте `nanoarch-*.iso` со страницы [Releases](https://github.com/Kliar-creator/NanoArch/releases/latest).
-2. Вставьте флешку (все данные на ней будут удалены) и запустите Rufus.
-3. **Device** — ваша флешка; **Boot selection** → `Disk or ISO image` → `SELECT`
-   → выберите скачанный ISO.
-4. **Partition scheme**: `GPT`, **Target system**: `UEFI (non CSM)` для
-   современных ПК. Для старого BIOS выберите `MBR` и `BIOS (or UEFI-CSM)`.
-5. Нажмите **START**; если Rufus предложит режим записи, выберите
-   **Write in DD image mode** (для гибридного archiso-образа это надёжнее).
-   Подтвердите удаление данных и дождитесь окончания записи.
-6. Загрузитесь с флешки через меню выбора загрузочного устройства
-   (обычно `F12`/`F11`/`Esc`/`F8` при старте ПК).
-
-#### Способ В: `dd` (Linux/macOS)
-
-Гибридный ISO можно писать напрямую на флешку. Как и в Rufus, раздел
-`NANOARCH_DATA` при этом не создаётся — загрузка будет в режиме **RAM only**
-(без сохранения изменений). Для persistent-режима используйте `make-usb.sh`.
-
-```bash
-# Linux: найдите флешку (например, /dev/sdb) и проверьте, что это не системный диск!
-lsblk -o NAME,SIZE,MODEL,TRAN
-sha256sum -c nanoarch-2026.12.23-x86_64.iso.sha256
-sudo dd if=nanoarch-2026.12.23-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync
-sync
+```powershell
+powershell -ExecutionPolicy Bypass -File .\make-usb.ps1
+powershell -ExecutionPolicy Bypass -File .\make-usb.ps1 -DiskNumber 2 -IsoPath .\nanoarch-2026.12.23-x86_64.iso
+powershell -ExecutionPolicy Bypass -File .\make-usb.ps1 -DiskNumber 2 -Yes
 ```
 
-Указывайте **всё устройство** (`/dev/sdX`), а не раздел (`/dev/sdX1`). На macOS
-используйте `diskutil list` и устройство `/dev/rdiskN`, например:
-`sudo dd if=nanoarch-*.iso of=/dev/rdiskN bs=4m`.
+- Без `-DiskNumber` показывает таблицу дисков (`Get-Disk`) и просит ввести
+  номер флешки; системный/загрузочный диск выбрать нельзя.
+- Без `-Yes` требует ввести `YES` для подтверждения уничтожения данных.
+- Если рядом с ISO лежит `.sha256`, проверяет контрольную сумму.
+- Пишет гибридный ISO (BIOS + UEFI) и создаёт чистую GPT и гибридный MBR с
+  тремя разделами: ISO9660, EFI и `NANOARCH_DATA`. Раздел данных при этом
+  форматируется в **exFAT** с меткой тома `NANOARCH_D` (ограничение exFAT —
+  не более 11 символов); GPT-имя раздела — всегда `NANOARCH_DATA`.
+- При первом сохранении NanoArch сам создаёт внутри exFAT-раздела
+  ext4-образ `nanoarch-data.ext4` (~85% свободного места) и дальше сохраняет
+  сессию в него через loop-устройство.
 
-После записи любым из способов (А/Б/В) выберите в меню загрузчика
+Нужны Windows 10/11 и PowerShell с правами администратора; сторонние утилиты
+не требуются (используются встроенные `diskpart`, API томов и .NET). Скрипт
+ищет `nanoarch-*.iso` рядом с собой или в текущем каталоге; путь можно задать
+через `-IsoPath`. После записи безопасно извлеките флешку через значок в трее.
+
+После записи любым из способов выберите в меню загрузчика
 **NanoArch Linux (persistent)** — при наличии `NANOARCH_DATA` сессия будет
 восстанавливаться и сохраняться; без него система автоматически перейдёт в
 режим **RAM only**.
@@ -126,10 +121,14 @@ sync
   память и не трогают флешку.
 - initramfs-хук `nanoarch_persist` (ставится в `HOOKS` после `archiso` и
   `archiso_loop_mnt`) оборачивает `mount_handler` archiso: после монтирования
-  overlay он монтирует `LABEL=NANOARCH_DATA` только для чтения
-  (`ro,noload,noatime`), восстанавливает `nanoarch/upperdir` (или
-  `nanoarch/upperdir.old`, если основной снапшот отсутствует) через
-  `rsync -aHAX --numeric-ids --delete` в tmpfs и сразу размонтирует раздел.
+  overlay он находит раздел `NANOARCH_DATA` (по GPT-имени, затем по метке
+  файловой системы) и монтирует его только для чтения. Поддерживаются два
+  формата: **ext4 прямо на разделе** (`make-usb.sh` для Linux) и **exFAT с
+  ext4-образом `nanoarch-data.ext4`**, подключаемым через loop-устройство
+  (`make-usb.ps1` для Windows). Из `nanoarch/upperdir` (или
+  `nanoarch/upperdir.old`, если основной снапшот отсутствует) сессия
+  восстанавливается в tmpfs через `rsync -aHAX --numeric-ids --delete`, после
+  чего образ и раздел сразу размонтируются.
 - tmpfs-каталог cowspace из initramfs не переживает `switch_root`, поэтому хук
   bind-монтирует его в `/mnt/nanoarch-cowspace` нового корня. В рантайме
   `upperdir` и служебные маркеры доступны как
@@ -145,11 +144,17 @@ sync
   (сканирование tmpfs по mtime/ctime относительно маркера `sentinel`; удаление
   файла меняет mtime родительского каталога и тоже обнаруживается). Если изменений
   нет, раздел данных вообще не монтируется.
-- На время сохранения раздел монтируется `rw,noatime,commit=600`, снимок пишется
-  инкрементально (`rsync --link-dest`) в `upperdir.new`, затем `sync` и атомарная
+- На время сохранения раздел монтируется `rw,noatime`; для exFAT
+  дополнительно подключается файл-образ `nanoarch-data.ext4` внутри него, а для
+  ext4 используется `commit=600`. Снимок пишется инкрементально
+  (`rsync --link-dest`) в `upperdir.new`, затем `sync` и атомарная
   ротация: `upperdir.new` → `upperdir`, старый `upperdir` → `upperdir.old`
   (используется как запасной при следующей загрузке, если питание пропало в
-  момент ротации). После этого раздел сразу размонтируется.
+  момент ротации). После этого образ и раздел сразу размонтируются.
+- На exFAT-разделе (созданном `make-usb.ps1`) при первом сохранении
+  автоматически создаётся ext4-образ `nanoarch-data.ext4` размером около 85%
+  свободного места (не меньше 128 МиБ); на ext4-разделе (`make-usb.sh`) образ
+  не нужен.
 - Параллельные запуски (таймер, выключение, ручной запуск) сериализуются через
   `flock` на `/run/nanoarch-save.lock`.
 
@@ -319,12 +324,17 @@ sudo pacman -S имя_пакета       # установить
   `profile/packages.x86_64` (например, `linux-firmware-nvidia`,
   `linux-firmware-marvell`, `nvidia-open-dkms` и т.п.) или удалите лишние
   firmware-пакеты для уменьшения образа.
-- Размер `NANOARCH_DATA` ограничен свободным местом после ISO на флешке.
+- Размер `NANOARCH_DATA` ограничен свободным местом после ISO на флешке
+  (минимум 256 МиБ; рекомендуется флешка от 4 ГБ). В Windows-варианте
+  доступный объём занимает exFAT-раздел, а сессия хранится в ext4-образе
+  `nanoarch-data.ext4` внутри него.
 - При жёстком обрыве питания теряются изменения с момента последнего сохранения
   (до 5 минут + изменения во время сохранения) — для штатного завершения есть
   сервис сохранения при выключении. Предыдущий снапшот `upperdir.old` служит
   запасным на случай сбоя во время ротации.
-- Скрипт `make-usb.sh` требует `gptfdisk`, `e2fsprogs`, `util-linux`, `coreutils`.
+- `make-usb.sh` требует Linux (root) и пакеты `gptfdisk`, `e2fsprogs`,
+  `util-linux`, `coreutils`; `make-usb.ps1` требует Windows 10/11 и PowerShell
+  от имени администратора.
 
 ## Структура проекта
 
@@ -335,7 +345,8 @@ sudo pacman -S имя_пакета       # установить
 ├── .gitignore                # out/, work/ и другие артефакты сборки
 ├── .github/workflows/ci.yml  # CI: синтаксис скриптов и синхронность README
 ├── build.sh                  # сборка ISO (root)
-├── make-usb.sh               # запись ISO на USB + раздел NANOARCH_DATA (root)
+├── make-usb.sh               # запись ISO на USB + раздел NANOARCH_DATA (Linux, root)
+├── make-usb.ps1              # то же для Windows (PowerShell, администратор)
 ├── test-qemu.sh              # запуск/скриншот QEMU (UEFI/BIOS, ISO/USB-образ)
 ├── docs/screenshots/         # скриншоты для README
 ├── assets/
@@ -365,12 +376,13 @@ sudo pacman -S имя_пакета       # установить
 - Исходники профиля и скриптов — в git; результат сборки (`out/`, `work/`)
   в репозиторий не попадает (см. `.gitignore`). `build.sh` перед сборкой
   автоматически обновляет копию `README.md` внутри образа.
-- CI (`.github/workflows/ci.yml`) проверяет синтаксис shell/Python и
-  синхронность `README.md` с копией в профиле.
+- CI (`.github/workflows/ci.yml`) проверяет синтаксис shell/Python,
+  PowerShell-скрипта (если установлен `pwsh`) и синхронность `README.md` с
+  копией в профиле.
 - Для релиза соберите ISO (`sudo ./build.sh`) и приложите
   `out/nanoarch-<версия>.iso` и `.sha256` к **GitHub Releases**; USB-образ
   (`out/nanoarch-usb.img`) для публикации не нужен — его собирает пользователь
-  командой `make-usb.sh`.
+  командой `make-usb.sh` (Linux) или `make-usb.ps1` (Windows).
 - Требования к сборке: Arch Linux (или Arch-контейнер) с пакетами
   `archiso squashfs-tools libisoburn mtools dosfstools grub`; для
   `assets/make-images.py` — `rsvg-convert` и `ffmpeg`.

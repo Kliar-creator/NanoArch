@@ -4,7 +4,12 @@
 build() {
     add_runscript
     add_module "ext4?"
+    add_module "exfat?"
+    add_module "loop?"
     add_module "nls_utf8?"
+    add_module "nls_cp437?"
+    add_binary "blkid"
+    add_binary "losetup"
     add_binary "rsync"
 }
 
@@ -13,6 +18,7 @@ help() {
   This hook restores the saved overlay upperdir from the NANOARCH_DATA
   partition into the tmpfs-backed archiso cowspace at boot. The partition is
   only mounted read-only in the initramfs; saving is done later by
-  nanoarch-save.service in the running system.
+  nanoarch-save.service in the running system. NANOARCH_DATA may be ext4
+  directly or exFAT containing an ext4 image file (nanoarch-data.ext4).
 HELPEOF
 }

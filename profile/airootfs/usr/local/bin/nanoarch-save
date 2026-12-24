@@ -6,10 +6,14 @@
 # bind-mounts the tmpfs cowspace at /mnt/nanoarch-cowspace/ so that the upperdir
 # is reachable after switch_root (the archiso /run path is initramfs-only).
 # This script copies the upperdir to the
-# ext4 partition labelled NANOARCH_DATA as an incremental snapshot with
-# rsync --link-dest. The partition is mounted read-write ONLY for the duration
-# of the save and is unmounted immediately afterwards, so while the system is
-# idle there are zero accesses to the flash drive.
+# NANOARCH_DATA partition as an incremental snapshot with rsync --link-dest.
+# Two data partition layouts are supported:
+#   * ext4 directly on the partition (created by make-usb.sh on Linux);
+#   * exFAT (created by make-usb.ps1 on Windows) containing an ext4 image file
+#     nanoarch-data.ext4, which is created on the first save and loop-mounted.
+# The partition is mounted read-write ONLY for the duration of the save and is
+# unmounted immediately afterwards, so while the system is idle there are zero
+# accesses to the flash drive.
 #
 # Usage: nanoarch-save [--force] [--quiet] [--shutdown]
 #
@@ -21,7 +25,9 @@ SENTINEL="${COW}/sentinel"
 ENABLED="${COW}/enabled"
 DATA_LABEL="${NANOARCH_DATA_LABEL:-NANOARCH_DATA}"
 DATA_MNT="/run/nanoarch/data"
-SNAP_ROOT="${DATA_MNT}/nanoarch"
+DATA_IMG_MNT="/run/nanoarch/image"
+DATA_IMG="${DATA_MNT}/nanoarch-data.ext4"
+SNAP_ROOT=""
 LOCK="/run/nanoarch-save.lock"
 
 QUIET=0
@@ -44,6 +50,10 @@ done
 
 log() { [ "${QUIET}" = 1 ] || echo "nanoarch-save: $*"; }
 err() { echo "nanoarch-save: $*" >&2; }
+
+sync_path() {
+    sync -f "$1" 2>/dev/null || sync
+}
 
 if [ ! -e "${ENABLED}" ]; then
     log "persistence is not active for this boot (RAM-only) - nothing to save"
@@ -75,21 +85,110 @@ if [ "${FORCE}" != 1 ] && ! has_changes; then
 fi
 
 mounted_by_us=0
+image_mounted=0
+
 cleanup() {
+    if [ "${image_mounted}" = 1 ]; then
+        sync_path "${DATA_IMG_MNT}"
+        umount "${DATA_IMG_MNT}" 2>/dev/null || umount -l "${DATA_IMG_MNT}" 2>/dev/null || true
+        image_mounted=0
+    fi
     if [ "${mounted_by_us}" = 1 ]; then
-        sync -f "${DATA_MNT}" 2>/dev/null || sync
+        sync_path "${DATA_MNT}"
         umount "${DATA_MNT}" 2>/dev/null || umount -l "${DATA_MNT}" 2>/dev/null || true
+        mounted_by_us=0
     fi
 }
 trap cleanup EXIT
 
-if ! mountpoint -q "${DATA_MNT}"; then
+# Resolve the data partition. GPT partition name is preferred: the Windows
+# script labels its exFAT volume NANOARCH_D (exFAT labels are limited to 11
+# characters), while the GPT partition is always named NANOARCH_DATA.
+resolve_data_dev() {
+    local dev=""
+    dev="$(blkid -t "PARTLABEL=${DATA_LABEL}" -o device 2>/dev/null | head -n 1 || true)"
+    if [ -z "${dev}" ]; then
+        dev="$(blkid -t "LABEL=${DATA_LABEL}" -o device 2>/dev/null | head -n 1 || true)"
+    fi
+    if [ -z "${dev}" ] && [ "${DATA_LABEL}" = "NANOARCH_DATA" ]; then
+        dev="$(blkid -t "LABEL=NANOARCH_D" -o device 2>/dev/null | head -n 1 || true)"
+    fi
+    printf '%s\n' "${dev}"
+}
+
+# Create the ext4 image inside an exFAT/NTFS data partition on first save.
+create_data_image() {
+    local avail_mb img_mb
+    avail_mb="$(df -Pm "${DATA_MNT}" | awk 'NR==2 {print $4}')"
+    if ! [[ "${avail_mb}" =~ ^[0-9]+$ ]]; then
+        err "cannot determine free space on data partition '${DATA_LABEL}'"
+        return 1
+    fi
+    # Leave some room for the exFAT metadata and future filesystem growth.
+    img_mb=$(( avail_mb * 85 / 100 ))
+    if [ "${img_mb}" -lt 256 ] && [ "${avail_mb}" -gt 320 ]; then
+        img_mb=$(( avail_mb - 64 ))
+    fi
+    if [ "${img_mb}" -lt 128 ]; then
+        err "not enough free space on '${DATA_LABEL}' to create the persistent image (${avail_mb} MiB free)"
+        return 1
+    fi
+    log "creating persistent ext4 image (${img_mb} MiB) on '${DATA_LABEL}'..."
+    rm -f "${DATA_IMG}"
+    if ! truncate -s "${img_mb}M" "${DATA_IMG}"; then
+        err "failed to create ${DATA_IMG}"
+        return 1
+    fi
+    if ! mkfs.ext4 -F -q -m 0 -L NanoArchData "${DATA_IMG}"; then
+        err "failed to format the persistent image"
+        rm -f "${DATA_IMG}"
+        return 1
+    fi
+    sync_path "${DATA_MNT}"
+    return 0
+}
+
+if mountpoint -q "${DATA_MNT}"; then
+    # Reuse a filesystem already mounted here by the hook; the snapshot layout
+    # is the same in both cases.
+    SNAP_ROOT="${DATA_MNT}/nanoarch"
+else
     mkdir -p "${DATA_MNT}"
-    if ! mount -t ext4 -o rw,noatime,commit=600 "LABEL=${DATA_LABEL}" "${DATA_MNT}"; then
-        err "cannot mount data partition 'LABEL=${DATA_LABEL}' read-write"
+    data_dev="$(resolve_data_dev)"
+    if [ -z "${data_dev}" ]; then
+        err "data partition '${DATA_LABEL}' not found"
         exit 1
     fi
-    mounted_by_us=1
+    data_fstype="$(blkid -o value -s TYPE "${data_dev}" 2>/dev/null || true)"
+
+    case "${data_fstype}" in
+        exfat|vfat|ntfs|ntfs3)
+            if ! mount -t "${data_fstype}" -o rw,noatime "${data_dev}" "${DATA_MNT}"; then
+                err "cannot mount data partition 'LABEL=${DATA_LABEL}' (${data_fstype}) read-write"
+                exit 1
+            fi
+            mounted_by_us=1
+            if [ ! -f "${DATA_IMG}" ] && ! create_data_image; then
+                exit 1
+            fi
+            mkdir -p "${DATA_IMG_MNT}"
+            modprobe loop 2>/dev/null || true
+            if ! mount -o loop,rw,noatime,commit=600 "${DATA_IMG}" "${DATA_IMG_MNT}"; then
+                err "cannot mount persistent image ${DATA_IMG}"
+                exit 1
+            fi
+            image_mounted=1
+            SNAP_ROOT="${DATA_IMG_MNT}/nanoarch"
+            ;;
+        *)
+            if ! mount -t ext4 -o rw,noatime,commit=600 "${data_dev}" "${DATA_MNT}"; then
+                err "cannot mount data partition 'LABEL=${DATA_LABEL}' read-write"
+                exit 1
+            fi
+            mounted_by_us=1
+            SNAP_ROOT="${DATA_MNT}/nanoarch"
+            ;;
+    esac
 fi
 
 mkdir -p "${SNAP_ROOT}"
@@ -116,7 +215,7 @@ if ! rsync "${rsync_opts[@]}" "${UPPER}/" "${NEW}/"; then
     exit 1
 fi
 
-sync -f "${SNAP_ROOT}" 2>/dev/null || sync
+sync_path "${SNAP_ROOT}"
 
 # Rotate snapshots. If power is lost between the two renames, boot prefers
 # upperdir and falls back to upperdir.old.
@@ -131,11 +230,11 @@ if ! mv "${NEW}" "${SNAP_ROOT}/upperdir"; then
     err "failed to activate the new snapshot"
     exit 1
 fi
-sync -f "${SNAP_ROOT}" 2>/dev/null || sync
+sync_path "${SNAP_ROOT}"
 
 # The new snapshot is complete and durable; the previous one can go.
 rm -rf "${SNAP_ROOT}/upperdir.old"
-sync -f "${SNAP_ROOT}" 2>/dev/null || sync
+sync_path "${SNAP_ROOT}"
 
 mv -f "${START_MARK}" "${SENTINEL}"
 log "session saved"

@@ -21,6 +21,18 @@ jobs:
           bash -n profile/airootfs/usr/local/bin/nanoarch-save
           bash -n profile/airootfs/usr/local/bin/nanoarch-display
 
+      - name: Check PowerShell syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./make-usb.ps1).Path, [ref]$tokens, [ref]$errors)
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+
       - name: Check Python syntax
         run: python3 -m py_compile assets/make-images.py
 
